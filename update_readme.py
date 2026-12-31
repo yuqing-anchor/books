@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""扫描项目目录生成树状 README.md，并将本次书籍变更自动 commit 到本地仓库。"""
+"""扫描项目目录生成树状 README.md，将书籍变更自动 commit 到本地仓库并 push 到远程。"""
 
 from pathlib import Path
 import subprocess
@@ -118,18 +118,41 @@ def ensure_identity_args() -> list[str]:
     return args
 
 
+def push() -> None:
+    """推送到远程仓库；无上游分支时自动设置 upstream。"""
+    remotes = git("remote", check=False).stdout.split()
+    if not remotes:
+        print("提示: 未配置远程仓库，跳过 push")
+        return
+    has_upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False).returncode == 0
+    args = ["push"] if has_upstream else ["push", "-u", remotes[0], "HEAD"]
+    result = git(*args, check=False)
+    if result.returncode != 0:
+        sys.exit(f"push 失败:\n{(result.stderr or result.stdout).strip()}")
+    print("已 push 到远程仓库")
+
+
+def push_if_ahead() -> None:
+    """本地领先上游分支时补推送（例如上次 push 失败后重试）。"""
+    ahead = git("rev-list", "--count", "@{u}..HEAD", check=False)
+    if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
+        push()
+
+
 def main() -> None:
     # 第一步：更新 README，并从 git 状态读取本次书籍的新增 / 删除 / 更新
     readme_changed = update_readme()
     changes = collect_changes()
     if not changes:
         print("没有需要提交的变更" + ("（README 已更新）" if readme_changed else ""))
+        push_if_ahead()
         return
 
     # 第二步：暂存（排除内部目录）并生成 commit log
     git("add", "-A", "--", ".", *[f":(exclude){p}" for p in EXCLUDE_FROM_COMMIT])
     if git("diff", "--cached", "--quiet", check=False).returncode == 0:
         print("暂存区为空，跳过提交")
+        push_if_ahead()
         return
 
     message = build_commit_message(changes)
@@ -138,6 +161,9 @@ def main() -> None:
     if result.returncode != 0:
         sys.exit(f"提交失败:\n{result.stderr.strip()}")
     print(result.stdout.strip())
+
+    # 第三步：push 到远程仓库
+    push()
 
 
 if __name__ == "__main__":
