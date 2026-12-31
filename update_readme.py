@@ -13,6 +13,8 @@ README = ROOT / README_NAME
 
 SKIP_DIRS = {".git", ".workbuddy", "__pycache__"}
 SKIP_FILES = {README_NAME, Path(__file__).name}
+# 系统垃圾文件：不进 README，也不提交
+IGNORED_NAMES = {".DS_Store", "Thumbs.db"}
 # 不纳入提交的路径（项目内部数据）
 EXCLUDE_FROM_COMMIT = (".workbuddy",)
 
@@ -29,7 +31,7 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 def build_tree(directory: Path, prefix: str = "") -> list[str]:
     entries = [
         p for p in directory.iterdir()
-        if p.name not in SKIP_DIRS and p.name not in SKIP_FILES
+        if p.name not in SKIP_DIRS and p.name not in SKIP_FILES and p.name not in IGNORED_NAMES
     ]
     # 目录在前、文件在后，各自按名称排序
     entries.sort(key=lambda p: (p.is_file(), p.name.lower()))
@@ -73,6 +75,8 @@ def collect_changes() -> list[tuple[str, str, str | None]]:
         if "R" in code or "C" in code:
             old_path = tokens[i]
             i += 1
+        if Path(path).name in IGNORED_NAMES:
+            continue
         if any(path == p or path.startswith(p + "/") for p in EXCLUDE_FROM_COMMIT):
             continue
         changes.append((code, path, old_path))
@@ -151,7 +155,10 @@ def main() -> None:
         return
 
     # 第二步：暂存（排除内部目录）并生成 commit log
-    git("add", "-A", "--", ".", *[f":(exclude){p}" for p in EXCLUDE_FROM_COMMIT])
+    excludes = [f":(exclude){p}" for p in EXCLUDE_FROM_COMMIT] + [
+        f":(exclude,glob)**/{name}" for name in sorted(IGNORED_NAMES)
+    ]
+    git("add", "-A", "--", ".", *excludes)
     if git("diff", "--cached", "--quiet", check=False).returncode == 0:
         print("暂存区为空，跳过提交")
         push_if_ahead()
