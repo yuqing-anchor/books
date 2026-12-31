@@ -75,7 +75,8 @@ def collect_changes() -> list[tuple[str, str, str | None]]:
         if "R" in code or "C" in code:
             old_path = tokens[i]
             i += 1
-        if Path(path).name in IGNORED_NAMES:
+        # 忽略未跟踪的系统垃圾文件，但已跟踪文件的删除仍需记录
+        if Path(path).name in IGNORED_NAMES and "D" not in code:
             continue
         if any(path == p or path.startswith(p + "/") for p in EXCLUDE_FROM_COMMIT):
             continue
