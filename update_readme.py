@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """扫描项目目录生成树状 README.md，将书籍变更自动 commit 到本地仓库并 push 到远程。"""
 
+from __future__ import annotations
+
 from pathlib import Path
 import subprocess
 import sys
