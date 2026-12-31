@@ -131,6 +131,9 @@ def ensure_identity_args() -> list[str]:
 
 def sync_icloud() -> None:
     """将仓库工作区镜像到 iCloud Drive；系统会自动上传到云端。"""
+    if ROOT == ICLOUD_DIR or ICLOUD_DIR in ROOT.parents:
+        print("仓库已在 iCloud Drive 目录内，由系统自动同步，跳过 rsync")
+        return
     if not ICLOUD_DIR.parent.exists():
         print("提示: 未找到 iCloud Drive 目录，跳过 iCloud 同步")
         return
