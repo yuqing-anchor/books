@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""扫描项目目录生成树状 README.md，将书籍变更自动 commit 到本地仓库并 push 到远程。"""
+"""扫描项目目录生成树状 README.md，将书籍变更自动 commit、push，并镜像同步到 iCloud Drive。"""
 
 from __future__ import annotations
 
@@ -17,6 +17,10 @@ SKIP_FILES = {README_NAME, Path(__file__).name}
 IGNORED_NAMES = {".DS_Store", "Thumbs.db"}
 # 不纳入提交的路径（项目内部数据）
 EXCLUDE_FROM_COMMIT = (".workbuddy",)
+# iCloud Drive 同步目标（macOS 本地挂载目录，系统自动上传）
+ICLOUD_DIR = Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/ebooks"
+# 不同步到 iCloud 的内容
+ICLOUD_EXCLUDES = (".git", ".workbuddy", "__pycache__", *sorted(IGNORED_NAMES))
 
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -125,11 +129,31 @@ def ensure_identity_args() -> list[str]:
     return args
 
 
+def sync_icloud() -> None:
+    """将仓库工作区镜像到 iCloud Drive；系统会自动上传到云端。"""
+    if not ICLOUD_DIR.parent.exists():
+        print("提示: 未找到 iCloud Drive 目录，跳过 iCloud 同步")
+        return
+    ICLOUD_DIR.mkdir(parents=True, exist_ok=True)
+    args = ["rsync", "-a", "--delete"]
+    for name in ICLOUD_EXCLUDES:
+        args.append(f"--exclude={name}")
+    result = subprocess.run(
+        [*args, f"{ROOT}/", f"{ICLOUD_DIR}/"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"iCloud 同步失败:\n{(result.stderr or result.stdout).strip()}")
+    print(f"已同步到 iCloud: {ICLOUD_DIR}")
+
+
 def push() -> None:
-    """推送到远程仓库；无上游分支时自动设置 upstream。"""
+    """推送到远程仓库；无上游分支时自动设置 upstream；成功后同步 iCloud。"""
     remotes = git("remote", check=False).stdout.split()
     if not remotes:
         print("提示: 未配置远程仓库，跳过 push")
+        sync_icloud()
         return
     has_upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False).returncode == 0
     args = ["push"] if has_upstream else ["push", "-u", remotes[0], "HEAD"]
@@ -137,6 +161,7 @@ def push() -> None:
     if result.returncode != 0:
         sys.exit(f"push 失败:\n{(result.stderr or result.stdout).strip()}")
     print("已 push 到远程仓库")
+    sync_icloud()
 
 
 def push_if_ahead() -> None:
